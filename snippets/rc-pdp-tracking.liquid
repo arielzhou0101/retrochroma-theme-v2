@@ -1,0 +1,517 @@
+{% doc %}
+  Collects the six P0 PDP interactions after analytics processing is allowed.
+  @param {product} product - Current page product
+{% enddoc %}
+
+{% if request.page_type == 'product' and product != blank and request.design_mode == false %}
+  <div hidden data-rc-pdp-config data-product-id="{{ product.id }}" data-product-path="{{ product.url | escape }}" data-variant-id="{{ product.selected_or_first_available_variant.id }}"></div>
+  {% assign tracking_featured = product.selected_or_first_available_variant.featured_media %}
+  <script type="application/json" data-rc-pdp-media>
+    [
+      {% if tracking_featured != blank %}
+        {"id":{{ tracking_featured.id | append: '' | json }},"type":{{ tracking_featured.media_type | json }}}
+      {% endif %}
+      {% assign tracking_comma = false %}
+      {% if tracking_featured != blank %}{% assign tracking_comma = true %}{% endif %}
+      {% for tracking_media in product.media %}
+        {% if tracking_media.id != tracking_featured.id %}
+          {% if tracking_comma %},{% endif %}
+          {"id":{{ tracking_media.id | append: '' | json }},"type":{{ tracking_media.media_type | json }}}
+          {% assign tracking_comma = true %}
+        {% endif %}
+      {% endfor %}
+    ]
+  </script>
+{% endif %}
+
+{% javascript %}
+(() => {
+  if (window.RetroChromaPdpTracking) return;
+
+  const regionSelectors = Object.freeze({
+    product_description: 'p, ul, ol',
+    product_details: '.product-specifications__table > .product-specifications__row',
+    recommendations_upper: '.product-series-recs__card img',
+    beyond_the_first_look: 'article img',
+    customer_snapshots: 'img',
+    brand_story: 'p',
+    recommendations_lower: '.resource-list__item img',
+  });
+  const accordionNames = new Set(['shipping_returns', 'recommendations_upper']);
+  let state = null;
+  let active = false;
+  let interval = null;
+  let mutationObserver = null;
+  let privacyLoading = false;
+  let privacyRetryAfter = 0;
+  let targets = [];
+  let lastAllowed = false;
+  const pending = new Map();
+  const intents = new Map();
+  const variantIntents = new Map();
+  const mediaIntents = new Map();
+  const mediaPending = new Map();
+  const videoSamples = new Map();
+  let mediaCurrent = new WeakMap();
+  let mediaShown = new WeakMap();
+  let videoTargets = [];
+  const videoEvents = ['play', 'playing', 'pause', 'ended', 'waiting', 'stalled', 'seeking', 'seeked', 'emptied', 'ratechange'];
+
+  function permission() {
+    try {
+      return window.Shopify?.customerPrivacy?.analyticsProcessingAllowed() === true;
+    } catch {
+      return false;
+    }
+  }
+
+  function loadPrivacy() {
+    if (window.Shopify?.customerPrivacy || privacyLoading || performance.now() < privacyRetryAfter) return;
+    if (typeof window.Shopify?.loadFeatures !== 'function') return;
+    privacyLoading = true;
+    try {
+      window.Shopify.loadFeatures([{ name: 'consent-tracking-api', version: '0.1' }], (error) => {
+        privacyLoading = false;
+        privacyRetryAfter = performance.now() + (error ? 5000 : 0);
+        if (active && !error) sample();
+      });
+    } catch {
+      privacyLoading = false;
+      privacyRetryAfter = performance.now() + 5000;
+    }
+  }
+
+  function send(event, values) {
+    if (!active || !state || document.visibilityState !== 'visible' || !permission()) return false;
+    let parameters;
+    if (event === 'pdp_section_view' && Object.hasOwn(regionSelectors, values)) parameters = { section_name: values };
+    if (event === 'accordion_open' && accordionNames.has(values)) parameters = { section_name: values };
+    if (event === 'variant_select' && /^\d+$/.test(values?.variant_id || '')) parameters = { variant_id: String(values.variant_id) };
+    if (event === 'related_product_click' && /^\d+$/.test(values?.target_product_id || '') &&
+      ['recommendations_upper', 'recommendations_lower'].includes(values?.module_id)) {
+      parameters = { target_product_id: String(values.target_product_id), module_id: values.module_id };
+    }
+    if (['pdp_media_select', 'pdp_video_engaged'].includes(event) && Number.isInteger(values?.media_index) &&
+      values.media_index > 0 && values.media_index <= state.mediaMap.size) {
+      if (event === 'pdp_video_engaged') parameters = { media_index: values.media_index };
+      else if (['image', 'video'].includes(values.media_type)) parameters = { media_index: values.media_index, media_type: values.media_type };
+    }
+    if (!parameters) return false;
+    window.dataLayer = window.dataLayer || [];
+    window.dataLayer.push({ event, product_id: state.productId, ...parameters });
+    return true;
+  }
+
+  function visibleRatio(element, whole = false) {
+    if (!element?.isConnected || !element.getClientRects().length) return 0;
+    if (element.tagName === 'IMG' && (!element.complete || !element.naturalWidth)) return 0;
+    const rect = element.getBoundingClientRect();
+    const width = whole ? rect.width : Math.min(rect.width, 240);
+    const height = whole ? rect.height : Math.min(rect.height, 64);
+    if (width <= 0 || height <= 0) return 0;
+    const area = width * height;
+    let left = Math.max(0, rect.left);
+    let right = Math.min(window.innerWidth, rect.left + width);
+    let top = Math.max(0, rect.top);
+    let bottom = Math.min(window.innerHeight, rect.top + height);
+    if (right <= left || bottom <= top) return 0;
+
+    for (let node = element; node instanceof Element; node = node.parentElement) {
+      if (node.hidden || (['DETAILS', 'DIALOG'].includes(node.tagName) && !node.open)) return 0;
+      const style = getComputedStyle(node);
+      if (style.display === 'none' || style.visibility !== 'visible' || Number(style.opacity) === 0) return 0;
+      if (node !== element) {
+        const box = node.getBoundingClientRect();
+        if (/(hidden|clip|scroll|auto)/.test(style.overflowX)) {
+          left = Math.max(left, box.left + node.clientLeft);
+          right = Math.min(right, box.left + node.clientLeft + node.clientWidth);
+        }
+        if (/(hidden|clip|scroll|auto)/.test(style.overflowY)) {
+          top = Math.max(top, box.top + node.clientTop);
+          bottom = Math.min(bottom, box.top + node.clientTop + node.clientHeight);
+        }
+      }
+    }
+    return Math.max(0, right - left) * Math.max(0, bottom - top) / area;
+  }
+
+  function syncConfig() {
+    const config = document.querySelector('#MainContent [data-rc-pdp-config]');
+    const productId = config?.dataset.productId;
+    if (!/^\d+$/.test(productId || '')) {
+      if (state) {
+        resetActions(true);
+        state = null;
+        pending.clear();
+        intents.clear();
+      }
+      return false;
+    }
+    if (!state || state.productId !== productId || state.path !== location.pathname) {
+      let media = [];
+      try { media = JSON.parse(document.querySelector('#MainContent [data-rc-pdp-media]')?.textContent || '[]'); } catch {}
+      const mediaMap = new Map();
+      if (Array.isArray(media)) for (const item of media) {
+        if (/^\d+$/.test(item?.id || '') && !mediaMap.has(String(item.id))) mediaMap.set(String(item.id), { index: mediaMap.size + 1, type: item.type });
+      }
+      state = { productId, path: location.pathname, variantId: config.dataset.variantId || null,
+        sections: new Set(), accordions: new Set(), mediaMap, mediaSelected: new Set(), videos: new Set(), videoMs: new Map() };
+      resetActions();
+      mediaCurrent = new WeakMap();
+      mediaShown = new WeakMap();
+      pending.clear();
+      intents.clear();
+    }
+    return true;
+  }
+
+  function scan() {
+    if (!active) return;
+    syncConfig();
+    videoTargets = [...document.querySelectorAll('#MainContent media-gallery[data-rc-pdp-gallery] video')].filter(video => primaryGallery(video));
+    for (const video of videoSamples.keys()) if (!video.isConnected) videoSamples.delete(video);
+    targets = [];
+    document.querySelectorAll('#MainContent [data-pdp-region]').forEach((region) => {
+      const name = region.dataset.pdpRegion;
+      if (!Object.hasOwn(regionSelectors, name)) return;
+      const candidates = Array.from(region.querySelectorAll(regionSelectors[name]));
+      const isRecommendation = name === 'recommendations_upper' || name === 'recommendations_lower';
+      for (const element of isRecommendation ? candidates : candidates.slice(0, 1)) {
+        targets.push({ name, element });
+      }
+    });
+    sample();
+  }
+
+  function sample() {
+    if (!active || !syncConfig()) return;
+    loadPrivacy();
+    const allowed = permission();
+    if (allowed !== lastAllowed) {
+      pending.clear();
+      intents.clear();
+      resetActions(true);
+      lastAllowed = allowed;
+    }
+    if (!allowed || document.visibilityState !== 'visible') {
+      pending.clear();
+      intents.clear();
+      resetActions(!allowed);
+      return;
+    }
+    const now = performance.now();
+    sampleMedia(now);
+    sampleVideos(now);
+    const visible = new Map();
+    for (const { name, element } of targets) {
+      if (!state.sections.has(name) && visibleRatio(element) >= 0.5) {
+        const previous = pending.get(name);
+        if (!visible.has(name) || previous?.element === element) visible.set(name, element);
+      }
+    }
+    for (const name of pending.keys()) if (!visible.has(name)) pending.delete(name);
+    for (const [name, element] of visible) {
+      let record = pending.get(name);
+      if (!record || record.element !== element) {
+        record = { element, since: now };
+        pending.set(name, record);
+      }
+      if (now - record.since >= 1000 && send('pdp_section_view', name)) {
+        state.sections.add(name);
+        pending.delete(name);
+      }
+    }
+    for (const [details, intent] of intents) {
+      if (!details.isConnected || now - intent.time > 1200) intents.delete(details);
+    }
+  }
+
+  function resetActions(resetVideoTime = false) {
+    variantIntents.clear();
+    mediaIntents.clear();
+    mediaPending.clear();
+    videoSamples.clear();
+    if (resetVideoTime) state?.videoMs.clear();
+  }
+
+  function primaryGallery(element) {
+    const gallery = element?.closest?.('#MainContent media-gallery[data-rc-pdp-gallery]');
+    return gallery?.dataset.rcPdpGallery === state?.productId &&
+      !gallery.closest('product-card, quick-add-dialog, quick-add-component') ? gallery : null;
+  }
+
+  function mediaInfo(element) {
+    const node = element?.matches?.('[data-rc-media-id]') ? element : element?.querySelector?.('[data-rc-media-id]');
+    const id = node?.dataset.rcMediaId;
+    const media = state?.mediaMap.get(id);
+    return media ? { ...media, id, node } : null;
+  }
+
+  function currentMedia(controller) {
+    if (controller.matches('zoom-dialog')) {
+      const buttons = [...controller.querySelectorAll('[ref="thumbnails"] button')];
+      const index = Math.max(0, buttons.findIndex(button => button.getAttribute('aria-selected') === 'true'));
+      return mediaInfo(controller.querySelectorAll('.dialog-zoomed-gallery > li')[index]);
+    }
+    const slides = controller.slides || [...controller.querySelectorAll('slideshow-slide:not([hidden])')];
+    return mediaInfo(slides[Number(controller.current) || 0]);
+  }
+
+  function onMediaGesture(event) {
+    if (!event.isTrusted || !active || !syncConfig() || !permission() || document.visibilityState !== 'visible') return;
+    if (event.type === 'keydown' && !['Enter', ' ', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'PageUp', 'PageDown'].includes(event.key)) return;
+    if ((event.type === 'pointerdown' || event.type === 'click') && event.button !== 0) return;
+    const target = event.target instanceof Element ? event.target : null;
+    if (!primaryGallery(target)) return;
+    const controller = target.closest('zoom-dialog, slideshow-component');
+    if (!controller) return;
+    if (!mediaCurrent.has(controller)) mediaCurrent.set(controller, currentMedia(controller)?.id);
+    if (!mediaShown.has(controller)) mediaShown.set(controller, currentMedia(controller)?.id);
+    mediaPending.delete(controller);
+    mediaIntents.set(controller, { time: performance.now(), state });
+  }
+
+  function onMediaSelect(event) {
+    if (!active || !syncConfig()) return;
+    const controller = event.target instanceof Element ? event.target : null;
+    if (!primaryGallery(controller) || !controller.matches('slideshow-component, zoom-dialog')) return;
+    const zoom = event.type === 'zoom-media:selected';
+    const detail = event.detail || {};
+    const selected = zoom ? controller.querySelectorAll('.dialog-zoomed-gallery > li')[detail.index] : detail.slide;
+    const media = mediaInfo(selected);
+    if (!media) return;
+    const prior = mediaShown.has(controller) ? mediaShown.get(controller) :
+      mediaInfo((controller.slides || controller.querySelectorAll('slideshow-slide'))[detail.previousIndex])?.id;
+    mediaCurrent.set(controller, media.id);
+    const intent = mediaIntents.get(controller);
+    mediaPending.delete(controller);
+    if ((!zoom && !detail.userInitiated) || !intent) { mediaShown.set(controller, media.id); return; }
+    if (prior === media.id || intent.state !== state ||
+      performance.now() - intent.time > 5000 || !permission() || document.visibilityState !== 'visible') return;
+    if (!['image', 'video'].includes(media.type)) return;
+    mediaPending.set(controller, { media, selected, time: performance.now(), geometry: null, stableSince: null, state });
+  }
+
+  function sampleMedia(now) {
+    for (const [controller, record] of mediaPending) {
+      const { media, selected } = record;
+      if (record.state !== state || !controller.isConnected || !selected?.isConnected || now - record.time > 5000 ||
+        mediaCurrent.get(controller) !== media.id) {
+        mediaPending.delete(controller);
+        continue;
+      }
+      const rect = media.node.getBoundingClientRect();
+      const geometry = [rect.left, rect.top, rect.width, rect.height];
+      const moving = record.geometry?.some((value, index) => Math.abs(value - geometry[index]) > 1);
+      const ready = !controller.hasAttribute('transitioning') && !controller.hasAttribute('dragging') &&
+        visibleRatio(media.node, true) > 0 &&
+        (!media.node.querySelector('img') || (media.node.querySelector('img').complete && media.node.querySelector('img').naturalWidth > 0));
+      if (!ready || !record.geometry || moving || record.stableSince === null) record.stableSince = ready ? now : null;
+      record.geometry = geometry;
+      if (!ready || record.stableSince === null || now - record.stableSince < 200) continue;
+      if (controller.matches('slideshow-component') && currentMedia(controller)?.id !== media.id) continue;
+      mediaShown.set(controller, media.id);
+      if (!state.mediaSelected.has(media.id) && send('pdp_media_select', { media_index: media.index, media_type: media.type })) state.mediaSelected.add(media.id);
+      mediaPending.delete(controller);
+      mediaIntents.delete(controller);
+    }
+  }
+
+  function optionKey(picker) {
+    return [...picker.querySelectorAll('input:checked, select option:checked')]
+      .map(input => input.dataset.optionValueId || input.value).join('|');
+  }
+
+  function mainPicker(target) {
+    const picker = target?.closest?.('#MainContent variant-picker');
+    return picker?.dataset.productId === state?.productId &&
+      !picker.closest('product-card, quick-add-dialog, quick-add-component') ? picker : null;
+  }
+
+  function onVariantIntent(event) {
+    if (!active || !syncConfig()) return;
+    const picker = mainPicker(event.target);
+    if (!picker) return;
+    variantIntents.delete(picker);
+    if (!event.isTrusted || !permission() || document.visibilityState !== 'visible') return;
+    variantIntents.set(picker, { key: optionKey(picker), time: performance.now(), state });
+    mediaPending.clear();
+    mediaIntents.clear();
+  }
+
+  function onVariantUpdate(event) {
+    if (!active || !syncConfig()) return;
+    const picker = mainPicker(event.target);
+    if (!picker || String(event.detail?.data?.productId) !== state.productId) return;
+    mediaPending.clear();
+    mediaIntents.clear();
+    const intent = variantIntents.get(picker);
+    variantIntents.delete(picker);
+    const id = event.detail?.resource?.id;
+    if (!/^\d+$/.test(String(id || ''))) return;
+    const nextId = String(id);
+    const previousId = state.variantId;
+    state.variantId = nextId;
+    if (!previousId || previousId === nextId || !intent || intent.state !== state ||
+      performance.now() - intent.time > 15000 || optionKey(picker) !== intent.key) return;
+    send('variant_select', { variant_id: nextId });
+  }
+
+  function onRelatedClick(event) {
+    if (!event.isTrusted || event.defaultPrevented || !active || !syncConfig()) return;
+    if ((event.type === 'click' && event.button !== 0) || (event.type === 'auxclick' && event.button !== 1)) return;
+    const target = event.target instanceof Element ? event.target : null;
+    if (!target || target.closest('button, input, select, label, textarea, variant-picker, swatches-variant-picker-component, quick-add-component')) return;
+    const link = target.closest('a[href]');
+    const region = link?.closest('#MainContent [data-pdp-region]');
+    const module = region?.dataset.pdpRegion;
+    if (!['recommendations_upper', 'recommendations_lower'].includes(module)) return;
+    const targetId = link.closest('[data-rc-target-product-id]')?.dataset.rcTargetProductId;
+    if (!/^\d+$/.test(targetId || '')) return;
+    let url;
+    try { url = new URL(link.href, location.href); } catch { return; }
+    if (url.origin !== location.origin || !/\/products\/[^/]+/.test(url.pathname)) return;
+    send('related_product_click', { target_product_id: targetId, module_id: module });
+  }
+
+  function sampleVideos(now, boundaryVideo = null) {
+    const credits = new Map();
+    for (const video of videoTargets) {
+      const media = mediaInfo(video.closest('[data-rc-media-id]'));
+      if (!media || media.type !== 'video' || state.videos.has(media.id)) continue;
+      const rate = Number(video.playbackRate);
+      const playable = video.isConnected && Number.isFinite(video.duration) && video.duration >= 5 &&
+        !video.seeking && video.readyState >= 3 && rate > 0 && visibleRatio(video, true) >= 0.5;
+      const eligible = playable && !video.paused && !video.ended;
+      const previous = videoSamples.get(video);
+      if (previous?.eligible && playable && (eligible || video === boundaryVideo)) {
+        const elapsed = (now - previous.at) / 1000;
+        const progress = video.currentTime - previous.position;
+        if (elapsed > 0 && elapsed <= 0.5 && progress > 0 && progress <= elapsed * rate + 0.15) {
+          const credit = Math.min(elapsed, progress / rate) * 1000;
+          credits.set(media.id, Math.max(credits.get(media.id) || 0, credit));
+        }
+      }
+      videoSamples.set(video, { at: now, position: video.currentTime, eligible });
+    }
+    for (const [id, credit] of credits) {
+      const total = (state.videoMs.get(id) || 0) + credit;
+      state.videoMs.set(id, total);
+      if (total + 0.001 >= 5000 && send('pdp_video_engaged', { media_index: state.mediaMap.get(id).index })) state.videos.add(id);
+    }
+  }
+
+  function onVideoState(event) {
+    const video = event.target;
+    if (!(video instanceof HTMLVideoElement) || !primaryGallery(video) || !active || !syncConfig()) return;
+    if (permission() && document.visibilityState === 'visible' && ['pause', 'ended'].includes(event.type)) sampleVideos(performance.now(), video);
+    videoSamples.delete(video);
+    if (permission() && document.visibilityState === 'visible' && ['play', 'playing', 'seeked', 'ratechange'].includes(event.type)) sampleVideos(performance.now());
+  }
+
+  function onClick(event) {
+    if (!event.isTrusted || event.button !== 0 || !active || !syncConfig()) return;
+    const summary = event.target instanceof Element ? event.target.closest('summary') : null;
+    const details = summary?.parentElement;
+    const name = details?.dataset.pdpAccordion;
+    if (!details?.matches('#MainContent details[data-pdp-accordion]') || !accordionNames.has(name)) return;
+    intents.delete(details);
+    if (details.open || !permission() || document.visibilityState !== 'visible') return;
+    const intent = { time: performance.now(), name, event };
+    intents.set(details, intent);
+    setTimeout(() => onToggle({ target: details }), 0);
+  }
+
+  function onToggle(event) {
+    const details = event.target;
+    const intent = intents.get(details);
+    if (!details.open) {
+      intents.delete(details);
+      sample();
+      return;
+    }
+    if (!intent) return;
+    intents.delete(details);
+    if (intent.event.defaultPrevented || performance.now() - intent.time > 1200) return;
+    if (!state?.accordions.has(intent.name) && send('accordion_open', intent.name)) state.accordions.add(intent.name);
+    sample();
+  }
+
+  function onConsent() {
+    resetActions(true);
+    pending.clear();
+    intents.clear();
+    lastAllowed = permission();
+    sample();
+  }
+
+  function start() {
+    if (active) return;
+    active = true;
+    state = null;
+    lastAllowed = false;
+    document.addEventListener('click', onClick, true);
+    document.addEventListener('click', onRelatedClick);
+    document.addEventListener('auxclick', onRelatedClick);
+    document.addEventListener('change', onVariantIntent, true);
+    document.addEventListener('variant:update', onVariantUpdate, true);
+    document.addEventListener('slideshow:select', onMediaSelect);
+    document.addEventListener('zoom-media:selected', onMediaSelect);
+    for (const type of ['pointerdown', 'click', 'keydown', 'wheel', 'touchstart']) window.addEventListener(type, onMediaGesture, true);
+    for (const type of videoEvents) document.addEventListener(type, onVideoState, true);
+    document.addEventListener('toggle', onToggle, true);
+    document.addEventListener('scroll', sample, true);
+    document.addEventListener('visibilitychange', sample);
+    document.addEventListener('visitorConsentCollected', onConsent);
+    window.addEventListener('resize', sample);
+    window.addEventListener('popstate', scan);
+    mutationObserver = new MutationObserver(scan);
+    mutationObserver.observe(document.body, {
+      subtree: true, childList: true, attributes: true,
+      attributeFilter: ['open', 'hidden', 'class', 'style', 'data-product-id', 'data-pdp-region'],
+    });
+    interval = setInterval(sample, 100);
+    scan();
+  }
+
+  function stop() {
+    active = false;
+    clearInterval(interval);
+    mutationObserver?.disconnect();
+    document.removeEventListener('click', onClick, true);
+    document.removeEventListener('click', onRelatedClick);
+    document.removeEventListener('auxclick', onRelatedClick);
+    document.removeEventListener('change', onVariantIntent, true);
+    document.removeEventListener('variant:update', onVariantUpdate, true);
+    document.removeEventListener('slideshow:select', onMediaSelect);
+    document.removeEventListener('zoom-media:selected', onMediaSelect);
+    for (const type of ['pointerdown', 'click', 'keydown', 'wheel', 'touchstart']) window.removeEventListener(type, onMediaGesture, true);
+    for (const type of videoEvents) document.removeEventListener(type, onVideoState, true);
+    document.removeEventListener('toggle', onToggle, true);
+    document.removeEventListener('scroll', sample, true);
+    document.removeEventListener('visibilitychange', sample);
+    document.removeEventListener('visitorConsentCollected', onConsent);
+    window.removeEventListener('resize', sample);
+    window.removeEventListener('popstate', scan);
+    pending.clear();
+    intents.clear();
+    targets = [];
+    videoTargets = [];
+    resetActions();
+    state = null;
+  }
+
+  window.RetroChromaPdpTracking = Object.freeze({
+    version: '2.0.1-p0',
+    get status() {
+      return { active, analyticsAllowed: permission(), productId: state?.productId || null,
+        sections: [...(state?.sections || [])], accordions: [...(state?.accordions || [])],
+        pending: [...pending.keys()], targetCount: targets.length, mediaSelected: [...(state?.mediaSelected || [])], videos: [...(state?.videos || [])], variantId: state?.variantId || null };
+    },
+  });
+  window.addEventListener('pagehide', stop);
+  window.addEventListener('pageshow', start);
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true });
+  else start();
+})();
+{% endjavascript %}
