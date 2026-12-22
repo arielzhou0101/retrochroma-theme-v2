@@ -61,12 +61,6 @@
       blocking="render"
       id="view-transition-render-blocker"
     >
-      {% if template contains 'product' and product %}
-    <title>{{ product.metafields.custom.page_title | default: product.title }} – {{ shop.name }}</title>
-  {% else %}
-    <title>{{ page_title }} – {{ shop.name }}</title>
-  {% endif %}
-  
     {%- render 'meta-tags' -%}
     {%- render 'fonts' -%}
     {%- render 'scripts' -%}
