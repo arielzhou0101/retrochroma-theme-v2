@@ -87,6 +87,8 @@ export class ProductCard extends Component {
       return;
     }
 
+    // A customer can click Add before the section response arrives.
+    this.#syncQuickAdd();
     if (!picker?.hasAttribute('data-image-fallback')) return;
     const selected = picker.selectedOption;
     if (!selected?.dataset.variantId || !selected.dataset.optionMediaId) return;
@@ -126,7 +128,7 @@ export class ProductCard extends Component {
     this.updatePrice(event);
     // Image fallback keeps the original Quick Add chooser and its full set of options.
     if (this.variantPicker?.hasAttribute('data-image-fallback')) return;
-    this.#isUnavailableVariantSelected(event);
+    this.#syncQuickAdd(event.detail.resource);
     this.#updateProductUrl(event);
     this.refs.quickAdd?.fetchProductPage(this.productPageUrl);
 
@@ -176,29 +178,35 @@ export class ProductCard extends Component {
   }
 
   /**
-   * Checks if an unavailable variant is selected.
-   * @param {VariantUpdateEvent} event - The variant update event.
+   * Keep the direct add form local to this card. Card variant events stop here,
+   * so the section-level product form listener cannot update its SKU.
+   * @param {VariantUpdateEvent['detail']['resource']} [variant]
    */
-  #isUnavailableVariantSelected(event) {
-    const allVariants = /** @type {NodeListOf<HTMLInputElement>} */ (
-      event.detail.data.html.querySelectorAll('input:checked')
-    );
+  #syncQuickAdd(variant) {
+    const selected = this.variantPicker?.selectedOption;
+    const button = this.querySelector('.quick-add__button--add');
+    if (!selected || !(button instanceof HTMLButtonElement)) return;
 
-    for (const variant of allVariants) {
-      this.#toggleAddToCartButton(variant.dataset.optionAvailable === 'true');
+    const input = button.form?.querySelector('input[name="id"]');
+    const id = selected.dataset.variantId;
+    const available = selected.dataset.optionAvailable === 'true' && !!id &&
+      (variant === undefined || (variant?.available && String(variant.id) === id));
+
+    button.disabled = !available || !(input instanceof HTMLInputElement);
+    if (!(input instanceof HTMLInputElement)) return;
+    input.disabled = button.disabled;
+    input.value = id ?? '';
+
+    // Do not animate the previous SKU while its replacement is still loading.
+    const container = button.closest('add-to-cart-component');
+    const image = variant?.featured_media?.preview_image?.src;
+    if (!available || !image) {
+      container?.removeAttribute('data-product-variant-media');
+      return;
     }
-  }
-
-  /**
-   * Toggles the add to cart button state.
-   * @param {boolean} enable - Whether to enable or disable the button.
-   */
-  #toggleAddToCartButton(enable) {
-    const addToCartButton = this.querySelector('.add-to-cart__button button');
-
-    if (addToCartButton instanceof HTMLButtonElement) {
-      addToCartButton.disabled = !enable;
-    }
+    const thumbnail = new URL(image, location.origin);
+    thumbnail.searchParams.set('width', '100');
+    container?.setAttribute('data-product-variant-media', thumbnail.href);
   }
 
   /**

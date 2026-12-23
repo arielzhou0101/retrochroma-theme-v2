@@ -40,6 +40,12 @@
     display: none;
   }
 
+  /* Keep sold-out swatches browsable without offering a cart action. */
+  .product-card:has(swatches-variant-picker-component input:checked[data-option-available="false"]) .quick-add,
+  .product-card .card-gallery .quick-add .quick-add__button--add:disabled {
+    display: none;
+  }
+
   /* Hover effect for single variant product cards and product blocks */
 
   /* stylelint-disable selector-max-specificity */
