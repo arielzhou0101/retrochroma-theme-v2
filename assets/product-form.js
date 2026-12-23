@@ -144,8 +144,15 @@ class ProductFormComponent extends Component {
 
     if (this.#timeout) clearTimeout(this.#timeout);
 
-    // Check if the add to cart button is disabled and do an early return if it is
-    if (this.refs.addToCartButtonContainer?.refs.addToCartButton?.getAttribute('disabled') === 'true') return;
+    if (this.refs.addToCartButtonContainer?.refs.addToCartButton?.hasAttribute('disabled')) return;
+
+    // Never submit a previous SKU if the card has changed since the form was rendered.
+    const picker = this.closest('product-card')?.querySelector('swatches-variant-picker-component');
+    if (picker && this.querySelector('.quick-add__button--add')) {
+      const selected = picker.querySelector('input:checked');
+      if (!(selected instanceof HTMLInputElement) || selected.dataset.optionAvailable !== 'true' ||
+          this.refs.variantId.disabled || selected.dataset.variantId !== this.refs.variantId.value) return;
+    }
 
     // Send the add to cart information to the cart
     const form = this.querySelector('form');
