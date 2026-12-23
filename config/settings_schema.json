@@ -2163,7 +2163,7 @@
         "type": "text",
         "id": "card_image_swatch_options",
         "label": "Eligible variant option names",
-        "default": "Design, Color, Colour, Pattern, Style, Finish",
+        "default": "Design, Color, Colour, Pattern, Style, Finish, Shade Color",
         "info": "Comma-separated. Product cards use the first matching option with at least two distinct images.",
         "visible_if": "{{ settings.card_image_swatches }}"
       },
