@@ -210,6 +210,9 @@
       {% endif %}
       <div
         class="resource-list__item"
+        {% if request.page_type == "product" and tracking_section_key == "product_list_kqbaWd" and product != blank %}
+          data-rc-target-product-id="{{ product.id }}"
+        {% endif %}
       >
 
         {% if section.settings.layout_type == 'editorial' %}

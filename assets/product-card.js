@@ -23,6 +23,7 @@ export class ProductCard extends Component {
   }
 
   #fetchProductPageHandler = () => {
+    if (this.variantPicker?.hasAttribute('data-image-fallback')) return;
     if (!this.refs.quickAdd?.cachedProductHtml) {
       this.refs.quickAdd?.fetchProductPage(this.productPageUrl);
     }
@@ -80,8 +81,31 @@ export class ProductCard extends Component {
    * @param {VariantSelectedEvent} event - The variant selected event.
    */
   #handleVariantSelected = (event) => {
-    if (event.target !== this.variantPicker) {
-      this.variantPicker?.updateSelectedOption(event.detail.resource.id);
+    const picker = this.variantPicker;
+    if (event.target !== picker) {
+      picker?.updateSelectedOption(event.detail.resource.id);
+      return;
+    }
+
+    if (!picker?.hasAttribute('data-image-fallback')) return;
+    const selected = picker.selectedOption;
+    if (!selected?.dataset.variantId || !selected.dataset.optionMediaId) return;
+
+    // Commit immediately, including keyboard changes and clicks before a price response.
+    const url = new URL(this.productPageUrl);
+    url.searchParams.delete('option_values');
+    url.searchParams.set('variant', selected.dataset.variantId);
+    this.refs.productCardLink.href = url.href;
+    this.#previousSlideIndex = null;
+    this.previewVariant(selected.dataset.optionMediaId);
+    const image = this.refs.slideshow?.slides?.find(
+      (slide) => slide.getAttribute('slide-id') === selected.dataset.optionMediaId
+    )?.querySelector('img');
+    const transition = this.closest('product-card-link');
+    if (image?.src && transition) {
+      const preview = new URL(image.src);
+      preview.searchParams.set('width', '500');
+      transition.setAttribute('data-featured-media-url', preview.href);
     }
   };
 
@@ -96,6 +120,8 @@ export class ProductCard extends Component {
     event.stopPropagation();
 
     this.updatePrice(event);
+    // Image fallback keeps the original Quick Add chooser and its full set of options.
+    if (this.variantPicker?.hasAttribute('data-image-fallback')) return;
     this.#isUnavailableVariantSelected(event);
     this.#updateProductUrl(event);
     this.refs.quickAdd?.fetchProductPage(this.productPageUrl);
@@ -245,6 +271,12 @@ export class ProductCard extends Component {
 
     this.resetVariant.cancel();
 
+    // Do not replace a chosen design with an unrelated image on the way to its link.
+    if (this.variantPicker?.hasAttribute('data-image-fallback') && this.variantPicker.selectedOption) {
+      this.#resetVariant();
+      return;
+    }
+
     if (this.#previousSlideIndex != null && this.#previousSlideIndex > 0) {
       slideshow.select(this.#previousSlideIndex, undefined, { animate: false });
     } else {
@@ -291,6 +323,13 @@ resetImageOnMouse = (event) => {
     const { slideshow } = this.refs;
 
     if (!slideshow) return;
+
+    const picker = this.variantPicker;
+    const chosenId = picker?.hasAttribute('data-image-fallback') && picker.selectedOption?.dataset.optionMediaId;
+    if (chosenId) {
+      slideshow.select({ id: chosenId }, undefined, { animate: false });
+      return;
+    }
 
     const defaultSlide = slideshow.defaultSlide;
     const slideId = defaultSlide?.getAttribute('slide-id');
@@ -355,6 +394,30 @@ if (!customElements.get('product-card')) {
  * @extends {VariantPicker<SwatchesRefs>}
  */
 class SwatchesVariantPickerComponent extends VariantPicker {
+  /** @param {Event} event */
+  variantChanged(event) {
+    if (!this.hasAttribute('data-image-fallback')) return super.variantChanged(event);
+    const input = event.target;
+    if (!(input instanceof HTMLInputElement) || !input.dataset.variantId) return;
+    this.dispatchEvent(new VariantSelectedEvent({ id: input.dataset.optionValueId ?? '' }));
+
+    // Only prices need server rendering. A concrete SKU also works for sparse option matrices.
+    if (this.hasAttribute('data-variable-price')) {
+      const url = new URL(this.dataset.productUrl, location.origin);
+      url.search = new URLSearchParams({
+        section_id: 'section-rendering-product-card',
+        variant: input.dataset.variantId,
+      }).toString();
+      this.fetchUpdatedSection(url.href);
+    }
+  }
+
+  /** @param {Document} html */
+  updateVariantPicker(html) {
+    // The fallback list is independent of the selected SKU. Preserve focus and expanded rows.
+    if (!this.hasAttribute('data-image-fallback')) return super.updateVariantPicker(html);
+  }
+
   /**
    * Shows all swatches.
    * @param {Event} [event] - The event that triggered the show all swatches.

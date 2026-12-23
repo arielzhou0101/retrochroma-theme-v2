@@ -29,6 +29,7 @@
             <a
               class="product-series-recs__card{% if is_current %} is-current{% endif %}"
               href="{{ rec_product.url }}"
+              data-rc-target-product-id="{{ rec_product.id }}"
               {% if is_current %}
                 aria-current="page"
               {% endif %}

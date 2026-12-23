@@ -9,6 +9,7 @@ export class QuickAddComponent extends Component {
   #abortController = null;
   /** @type {Document | null} */
   #cachedProductHtml = null;
+  #cachedProductUrl = '';
 
   get cachedProductHtml() {
     return this.#cachedProductHtml;
@@ -38,9 +39,13 @@ export class QuickAddComponent extends Component {
   handleClick = async (event) => {
     event.preventDefault();
 
-    if (!this.#cachedProductHtml) {
-      await this.fetchProductPage(this.productPageUrl);
+    // Image swatches can change the target SKU without requesting a product page.
+    const url = this.productPageUrl;
+    const imagePicker = this.closest('product-card')?.querySelector('[data-image-fallback]');
+    if (!this.#cachedProductHtml || (imagePicker && this.#cachedProductUrl !== url)) {
+      await this.fetchProductPage(url);
     }
+    if (imagePicker && (this.productPageUrl !== url || this.#cachedProductUrl !== url)) return;
 
     if (this.#cachedProductHtml) {
       // Create a fresh copy of the cached HTML to avoid modifying the original
@@ -91,11 +96,12 @@ export class QuickAddComponent extends Component {
 
     // We use this to abort the previous fetch request if it's still pending.
     this.#abortController?.abort();
-    this.#abortController = new AbortController();
+    const controller = new AbortController();
+    this.#abortController = controller;
 
     try {
       const response = await fetch(productPageUrl, {
-        signal: this.#abortController.signal,
+        signal: controller.signal,
       });
 
       if (!response.ok) {
@@ -106,6 +112,8 @@ export class QuickAddComponent extends Component {
       const html = new DOMParser().parseFromString(responseText, 'text/html');
 
       // Store the HTML for later use
+      if (controller.signal.aborted) return;
+      this.#cachedProductUrl = productPageUrl;
       this.#cachedProductHtml = html;
     } catch (error) {
       if (error.name === 'AbortError') {
@@ -114,7 +122,7 @@ export class QuickAddComponent extends Component {
         throw error;
       }
     } finally {
-      this.#abortController = null;
+      if (this.#abortController === controller) this.#abortController = null;
     }
   }
 
