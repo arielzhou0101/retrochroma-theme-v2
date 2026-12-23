@@ -29,13 +29,13 @@
   }
 
   /* Hide "Add" button for single option product cards that show a swatches variant picker */
-  :is(.product-card):has(.quick-add__product-form-component--single-option):has(swatches-variant-picker-component)
+  :is(.product-card):has(.quick-add__product-form-component--single-option):has(swatches-variant-picker-component:not([data-image-fallback]))
     .quick-add__button--choose {
     display: none;
   }
 
   /* Hide "add" button for multi-variant product cards that don't show a swatches variant picker */
-  :is(.product-card):has(.quick-add__product-form-component--multi-variant):not(:has(swatches-variant-picker-component))
+  :is(.product-card):has(.quick-add__product-form-component--multi-variant):not(:has(swatches-variant-picker-component:not([data-image-fallback])))
     .quick-add__button--add {
     display: none;
   }

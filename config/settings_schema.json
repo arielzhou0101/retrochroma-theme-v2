@@ -2155,6 +2155,20 @@
     "settings": [
       {
         "type": "checkbox",
+        "id": "card_image_swatches",
+        "label": "Enable variant image swatches fallback",
+        "default": true
+      },
+      {
+        "type": "text",
+        "id": "card_image_swatch_options",
+        "label": "Eligible variant option names",
+        "default": "Design, Color, Colour, Pattern, Style, Finish",
+        "info": "Comma-separated. Product cards use the first matching option with at least two distinct images.",
+        "visible_if": "{{ settings.card_image_swatches }}"
+      },
+      {
+        "type": "checkbox",
         "id": "show_variant_image",
         "label": "t:settings.variant_images",
         "default": false

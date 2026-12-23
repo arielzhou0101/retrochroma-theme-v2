@@ -68,11 +68,20 @@
 
     if swatch_count > 0
       assign product_has_swatches = true
+      break
     endif
   endfor
+
+  capture card_swatches
+    if product_has_swatches
+      render 'variant-swatches', product_resource: block.settings.product
+    elsif settings.card_image_swatches and block.settings.product.variants.size > 1 and settings.card_image_swatch_options != blank
+      render 'variant-swatches', product_resource: block.settings.product, image_fallback: true
+    endif
+  endcapture
 -%}
 
-{% if product_has_swatches %}
+{% if card_swatches != blank %}
   <product-swatches
     data-product-id="{{ block.settings.product.id }}"
     data-product-url="{{ block.settings.product.url }}"
@@ -88,7 +97,7 @@
     "
     {{ block.shopify_attributes }}
   >
-    {% render 'variant-swatches', product_resource: block.settings.product %}
+    {{ card_swatches }}
   </product-swatches>
 {% endif %}
 

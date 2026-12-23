@@ -2,26 +2,63 @@
   This is a swatches variant picker. It is used to display the variant picker in the product-swatches block.
 {% endcomment %}
 
-<swatches-variant-picker-component
-  data-product-id="{{ product_resource.id }}"
-  data-product-url="{{ product_resource.url }}"
-  ref="swatchesVariantPicker"
->
-  <form>
+{%- if image_fallback -%}
+  {%- assign eligible_names = settings.card_image_swatch_options | downcase | split: ',' -%}
+{%- endif -%}
+{%- capture groups -%}
     {%- for product_option in product_resource.options_with_values -%}
       {%- liquid
-        assign swatch_count = product_option.values | map: 'swatch' | compact | size
+        if image_fallback
+          if product_option.values.size < 2
+            continue
+          endif
+          assign option_name = product_option.name | strip | downcase
+          assign eligible = false
+          for name in eligible_names
+            assign normalized = name | strip
+            if normalized == option_name
+              assign eligible = true
+              break
+            endif
+          endfor
+          unless eligible
+            continue
+          endunless
+          assign option_key = 'option' | append: product_option.position
+          assign seen_media = '|'
+          assign image_count = 0
+        else
+          assign swatch_count = product_option.values | map: 'swatch' | compact | size
+          if swatch_count == 0
+            continue
+          endif
+        endif
       -%}
-
-      {% if swatch_count == 0 %}
-        {% continue %}
-      {% endif %}
-
-      <fieldset class="variant-option variant-option--buttons variant-option--swatches">
         {% capture children %}
         {%- for product_option_value in product_option.values -%}
           {% liquid
-            assign featured_media = product_option_value.variant.featured_media
+            assign choice = product_option_value.variant
+            assign availability = product_option_value
+            if image_fallback
+              # A partial option_values URL may resolve to the wrong size. Pick a real SKU.
+              if product_resource.options.size > 1
+                assign matches = product_resource.variants | where: option_key, product_option_value.name
+                assign available_matches = matches | where: 'available', true
+                if available_matches.size > 0
+                  assign matches = available_matches
+                endif
+                assign choice = matches | where: 'featured_image' | first
+              endif
+              assign media = choice.featured_media
+              assign token = '|' | append: media.id | append: '|'
+              if choice.featured_image == blank or media.media_type != 'image' or seen_media contains token
+                continue
+              endif
+              assign seen_media = seen_media | append: media.id | append: '|'
+              assign image_count = image_count | plus: 1
+              assign availability = choice
+            endif
+            assign featured_media = choice.featured_media
 
             # If the variant has no featured media, and we have a combined listing product, then fall back to using the
             # featured media of the child product that is linked to this option value.
@@ -41,39 +78,66 @@
                 type="radio"
                 name="{{ product_option.name | escape }}-{{ product_resource.id }}-swatch"
                 value="{{ product_option_value | escape }}"
-                aria-label="{{ product_option_value.name }}"
+                aria-label="{{ product_option_value.name | escape }}"
                 data-input-id="{{ product_option.position }}-{{ forloop.index0 }}"
                 data-option-media-id="{{ featured_media.id }}"
                 data-option-value-id="{{ product_option_value.id }}"
-                data-option-available="{{ product_option_value.available }}"
+                data-option-available="{{ availability.available }}"
                 data-connected-product-url="{{ product_option_value.product_url }}"
-                {% if product_option_value.variant.id %}
-                  data-variant-id="{{ product_option_value.variant.id }}"
+                {% if choice.id %}
+                  data-variant-id="{{ choice.id }}"
                 {% endif %}
-                {% if product_option_value.selected %}
+                {% if product_option_value.selected and image_fallback != true %}
                   checked
                 {% endif %}
               >
               {% render 'swatch',
                 swatch: product_option_value.swatch,
                 variant_image: featured_media,
+                card_image_fallback: image_fallback,
               %}
-              {% render 'strikethrough-variant', product_option: product_option_value %}
+              {% render 'strikethrough-variant', product_option: availability %}
             </label>
           </li>
         {%- endfor -%}
+        {% if image_fallback %}
+          <button type="button" slot="more" on:click="/showAllSwatches" class="button-unstyled hidden-swatches__count"
+            aria-label="{{ 'actions.more' | t | escape }}: {{ product_option.name | escape }}"></button>
+        {% else %}
         <li
           slot="more"
           on:click="/showAllSwatches"
           class="hidden-swatches__count"
         ></li>
+        {% endif %}
       {% endcapture %}
 
+      {% if image_fallback and image_count < 2 %}
+        {% continue %}
+      {% endif %}
+      <fieldset class="variant-option variant-option--buttons variant-option--swatches" aria-label="{{ product_option.name | escape }}">
         {% render 'overflow-list', children: children, ref: 'overflowList', defer: true %}
       </fieldset>
+      {% if image_fallback %}{% break %}{% endif %}
     {%- endfor -%}
-    <script type="application/json">
-      {{ product_resource.selected_or_first_available_variant | json }}
-    </script>
+{%- endcapture -%}
+{%- if groups != blank -%}
+<swatches-variant-picker-component
+  data-product-id="{{ product_resource.id }}"
+  data-product-url="{{ product_resource.url }}"
+  ref="swatchesVariantPicker"
+  {% if image_fallback %}
+    data-image-fallback
+    {% if product_resource.price_varies or product_resource.compare_at_price_varies %}data-variable-price{% endif %}
+  {% endif %}
+>
+  <form>
+    {{ groups }}
+    {% unless image_fallback %}
+      <script type="application/json">
+        {{ product_resource.selected_or_first_available_variant | json }}
+      </script>
+    {% endunless %}
   </form>
 </swatches-variant-picker-component>
+{%- endif -%}
