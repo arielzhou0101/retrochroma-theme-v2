@@ -48,6 +48,22 @@
     }
   }
 
+  [data-image-fallback] input[data-option-available='false'] + .swatch {
+    opacity: 0.55;
+    pointer-events: none;
+  }
+
+  .card-swatch-stock {
+    display: block;
+    font-size: var(--font-size--xs);
+    line-height: 1.4;
+    overflow-wrap: anywhere;
+  }
+
+  .card-swatch-stock:empty {
+    display: none;
+  }
+
   .hidden-swatches__count {
     display: flex;
     align-self: center;

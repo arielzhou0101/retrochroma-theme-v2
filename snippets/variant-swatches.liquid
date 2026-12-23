@@ -27,6 +27,7 @@
           assign option_key = 'option' | append: product_option.position
           assign seen_media = '|'
           assign image_count = 0
+          assign has_sold_out = false
         else
           assign swatch_count = product_option.values | map: 'swatch' | compact | size
           if swatch_count == 0
@@ -58,6 +59,12 @@
               assign image_count = image_count | plus: 1
               assign availability = choice
             endif
+            assign swatch_label = product_option_value.name
+            if image_fallback and availability.available == false
+              assign has_sold_out = true
+              assign sold_out_text = 'content.product_badge_sold_out' | t
+              assign swatch_label = swatch_label | append: ' · ' | append: sold_out_text
+            endif
             assign featured_media = choice.featured_media
 
             # If the variant has no featured media, and we have a combined listing product, then fall back to using the
@@ -78,7 +85,10 @@
                 type="radio"
                 name="{{ product_option.name | escape }}-{{ product_resource.id }}-swatch"
                 value="{{ product_option_value | escape }}"
-                aria-label="{{ product_option_value.name | escape }}"
+                aria-label="{{ swatch_label | escape }}"
+                {% if image_fallback and availability.available == false %}
+                  title="{{ swatch_label | escape }}"
+                {% endif %}
                 data-input-id="{{ product_option.position }}-{{ forloop.index0 }}"
                 data-option-media-id="{{ featured_media.id }}"
                 data-option-value-id="{{ product_option_value.id }}"
@@ -133,6 +143,9 @@
 >
   <form>
     {{ groups }}
+    {% if image_fallback and has_sold_out %}
+      <span class="card-swatch-stock" aria-hidden="true"></span>
+    {% endif %}
     {% unless image_fallback %}
       <script type="application/json">
         {{ product_resource.selected_or_first_available_variant | json }}
