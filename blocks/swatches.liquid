@@ -42,6 +42,12 @@
     }
   }
 
+  @media (width < 750px) {
+    swatches-variant-picker-component[data-image-fallback] .variant-option--swatches overflow-list::part(list) {
+      column-gap: var(--gap-xs);
+    }
+  }
+
   .hidden-swatches__count {
     display: flex;
     align-self: center;

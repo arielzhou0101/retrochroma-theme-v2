@@ -363,6 +363,10 @@ resetImageOnMouse = (event) => {
   navigateToProduct = (event) => {
     if (!(event.target instanceof HTMLAnchorElement)) return;
 
+    // The delegated anchor handler also receives clicks from its nested radio labels.
+    const origin = event.composedPath()[0];
+    if (origin instanceof Element && origin.closest('[data-image-fallback]')) return;
+
     const productCardAnchor = event.target.getAttribute('id');
     if (!productCardAnchor) return;
 
