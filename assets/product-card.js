@@ -91,6 +91,10 @@ export class ProductCard extends Component {
     const selected = picker.selectedOption;
     if (!selected?.dataset.variantId || !selected.dataset.optionMediaId) return;
 
+    // Mirror the localized tooltip for touch users. The radio already announces it.
+    const stock = picker.querySelector('.card-swatch-stock');
+    if (stock) stock.textContent = selected.dataset.optionAvailable === 'false' ? selected.title : '';
+
     // Commit immediately, including keyboard changes and clicks before a price response.
     const url = new URL(this.productPageUrl);
     url.searchParams.delete('option_values');
