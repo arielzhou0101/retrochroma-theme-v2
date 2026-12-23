@@ -29,7 +29,7 @@
             "aspect_ratio": "1/1.25",
             "media_radius": 0,
             "extend_media": false,
-            "constrain_to_viewport": true,
+            "constrain_to_viewport": false,
             "zoom": false,
             "video_loop": false,
             "hide_variants": false,
@@ -256,7 +256,7 @@
                 "row_1_text": "Free, trackable shipping to most U.S. regions",
                 "row_2_enabled": true,
                 "row_2_icon": "shopify://shop_images/secure-checkout-padlock.svg",
-                "row_2_text": "100% Secure Checkout",
+                "row_2_text": "100% secure checkout",
                 "row_3_enabled": true,
                 "row_3_icon": "shopify://shop_images/customer-support-heart.svg",
                 "row_3_text": "No hassle returns within 30 days",
@@ -291,7 +291,7 @@
               "settings": {
                 "heading": "WHY IT MADE THE EDIT",
                 "padding-block-start": 0,
-                "padding-block-end": 0,
+                "padding-block-end": 12,
                 "padding-inline-start": 0,
                 "padding-inline-end": 0
               },
@@ -346,6 +346,17 @@
                 "background_color": "#00000026",
                 "corner_radius": 0,
                 "padding-block-start": 10,
+                "padding-block-end": 0,
+                "padding-inline-start": 0,
+                "padding-inline-end": 0
+              },
+              "blocks": {}
+            },
+            "series_recommendations_after_shipping": {
+              "type": "series_recommendations",
+              "settings": {
+                "product": "{{ closest.product }}",
+                "padding-block-start": 20,
                 "padding-block-end": 0,
                 "padding-inline-start": 0,
                 "padding-inline-end": 0
@@ -427,17 +438,6 @@
               "block_order": [
                 "accordion_row_aaFerA"
               ]
-            },
-            "series_recommendations_after_shipping": {
-              "type": "series_recommendations",
-              "settings": {
-                "product": "{{ closest.product }}",
-                "padding-block-start": 20,
-                "padding-block-end": 0,
-                "padding-inline-start": 0,
-                "padding-inline-end": 0
-              },
-              "blocks": {}
             }
           },
           "block_order": [
@@ -455,9 +455,9 @@
             "text_HdiLen",
             "product_description_LfDYCg",
             "text_AVg9L8",
+            "series_recommendations_after_shipping",
             "product_specifications_N7qPLu",
-            "accordion_CWUgfK",
-            "series_recommendations_after_shipping"
+            "accordion_CWUgfK"
           ]
         }
       },
@@ -471,6 +471,25 @@
         "color_scheme": "scheme-6",
         "padding-block-start": 0,
         "padding-block-end": 32
+      }
+    },
+    "countdown_timer_DxKacU": {
+      "type": "countdown-timer",
+      "disabled": true,
+      "name": "Countdown Timer",
+      "settings": {
+        "heading_main": "FALL THANK-YOU SALE",
+        "heading_sub": "Sept 22 - Oct 10",
+        "heading_typography": "heading-4",
+        "subheading_typography": "heading-5",
+        "heading_spacing": 8,
+        "end_time": "2026-10-10T23:59:00Z",
+        "background_color": "#ebd7bb",
+        "text_color": "#591f00",
+        "button_label": "",
+        "button_link": "",
+        "block_spacing_mobile": 20,
+        "section_vertical_padding": 20
       }
     },
     "see_it_clearly": {
@@ -497,7 +516,7 @@
             "heading_font": "abel_n4",
             "heading_size": 48,
             "subtitle_font": "abel_n4",
-            "subtitle_size": 20,
+            "subtitle_size": 18,
             "copy_size": 13,
             "background_color": "#e5e6dc",
             "text_color": "#111111"
@@ -635,6 +654,38 @@
     "17702098286709f19d": {
       "type": "_blocks",
       "blocks": {
+        "text_3mBLkG": {
+          "type": "text",
+          "name": "t:names.heading",
+          "settings": {
+            "text": "<h4>Customer Reviews</h4>",
+            "width": "fit-content",
+            "max_width": "normal",
+            "alignment": "left",
+            "type_preset": "rte",
+            "font": "var(--font-body--family)",
+            "font_size": "1rem",
+            "line_height": "normal",
+            "letter_spacing": "normal",
+            "paragraph_line_height": 0,
+            "paragraph_spacing": 0,
+            "case": "none",
+            "wrap": "pretty",
+            "color": "var(--color-foreground)",
+            "background": false,
+            "background_color": "#00000026",
+            "corner_radius": 0,
+            "padding-block-start": 40,
+            "padding-block-end": 0,
+            "padding-inline-start": 0,
+            "padding-inline-end": 0
+          },
+          "blocks": {}
+        },
+        "judge_me_reviews_medals_GPHA8p": {
+          "type": "shopify://apps/judge-me-reviews/blocks/medals/61ccd3b1-a9f2-4160-9fe9-4fec8413e5d8",
+          "settings": {}
+        },
         "judge_me_reviews_review_widget_Px3DiU": {
           "type": "shopify://apps/judge-me-reviews/blocks/review_widget/61ccd3b1-a9f2-4160-9fe9-4fec8413e5d8",
           "settings": {
@@ -646,6 +697,8 @@
         }
       },
       "block_order": [
+        "text_3mBLkG",
+        "judge_me_reviews_medals_GPHA8p",
         "judge_me_reviews_review_widget_Px3DiU"
       ],
       "name": "reviews",
@@ -655,7 +708,7 @@
         "horizontal_alignment": "flex-start",
         "vertical_alignment": "center",
         "align_baseline": false,
-        "horizontal_alignment_flex_direction_column": "flex-start",
+        "horizontal_alignment_flex_direction_column": "center",
         "vertical_alignment_flex_direction_column": "center",
         "gap": 12,
         "section_width": "page-width",
@@ -1134,6 +1187,7 @@
   },
   "order": [
     "main",
+    "countdown_timer_DxKacU",
     "see_it_clearly",
     "178048022599d64756",
     "divider_kw73rq",
